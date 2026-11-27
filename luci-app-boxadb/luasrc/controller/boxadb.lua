@@ -24,26 +24,9 @@ function index()
     page = entry({"admin", "services", "boxadb", "status"}, template("boxadb/status"), _("运行状态"), 20)
     page.leaf = true
 
-    -- 同源入口：跳转到 /boxadb/（由 haproxy 反代，共用 LuCI 证书与登录态）
-    -- 仅当反向代理已启用（base_path 非空）时显示
-    local base_path = ""
-    if luci.model.uci then
-        base_path = luci.model.uci.cursor():get("boxadb", "config", "base_path") or ""
-    end
-    if base_path ~= "" then
-        page = entry({"admin", "services", "boxadb", "launch"}, call("action_launch"), _("打开盒子助手"), 5)
-        page.leaf = true
-    end
-
     -- 操作 AJAX 接口：start/stop/restart
     page = entry({"admin", "services", "boxadb", "action"}, call("action_handler"), nil)
     page.setlayer = false
-end
-
-function action_launch()
-    local http = require "luci.http"
-    local base_path = luci.model.uci.cursor():get("boxadb", "config", "base_path") or "/boxadb"
-    http.redirect(base_path .. "/")
 end
 
 function action_handler()
