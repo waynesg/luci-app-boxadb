@@ -6,60 +6,127 @@ local uci = require "luci.model.uci".cursor()
 
 local running = sys.call("pidof boxadb-bridge >/dev/null 2>&1") == 0
 local sidecar = sys.call("pgrep -f 'node.*boxadb/pair/daemon.js' >/dev/null 2>&1") == 0
+local autostart = sys.call("test -L /etc/rc.d/S95boxadb") == 0
 local lanip = uci:get("network", "lan", "ipaddr") or "路由器IP"
 local port = uci:get("boxadb", "config", "port") or "8765"
 local https_port = uci:get("boxadb", "config", "https_port") or "8766"
 local pair_port = uci:get("boxadb", "config", "pair_port") or "8770"
-
-local function badge(ok, text)
-    if ok then
-        return "<span style='color:#2b8c3e;font-weight:bold'>● " .. text .. "</span>"
-    else
-        return "<span style='color:#c0392b;font-weight:bold'>● " .. text .. "</span>"
-    end
-end
+local https_url = "https://" .. lanip .. ":" .. https_port .. "/"
+local http_url = "http://" .. lanip .. ":" .. port .. "/"
 %>
+
+<style>
+.boxadb-status-grid { display:flex; gap:12px; flex-wrap:wrap; margin:10px 0 14px; }
+.boxadb-status-card {
+    flex:1 1 230px; min-width:200px;
+    background:#fff; border:1px solid #e5e9f0; border-left:4px solid #2f9e44;
+    border-radius:10px; padding:14px 16px;
+    box-shadow:0 2px 8px rgba(15,23,42,.05);
+}
+.boxadb-status-card.off { border-left-color:#e03131; }
+.boxadb-card-title { font-size:12px; color:#64748b; margin-bottom:8px; letter-spacing:.02em; }
+.boxadb-sub { color:#94a3b8; font-size:11px; margin-left:4px; }
+.boxadb-card-value { font-size:19px; font-weight:650; color:#0f172a; display:flex; align-items:center; gap:10px; }
+.boxadb-dot {
+    width:11px; height:11px; border-radius:50%; flex:none;
+    background:#2f9e44; box-shadow:0 0 0 4px rgba(47,158,68,.14);
+}
+.boxadb-dot.off { background:#e03131; box-shadow:0 0 0 4px rgba(224,49,49,.14); }
+.boxadb-autostart { display:flex; align-items:center; gap:10px; padding-top:2px; }
+.boxadb-mini-label { font-size:12px; color:#64748b; font-weight:600; }
+.boxadb-pill { display:inline-flex; align-items:center; border-radius:999px; padding:3px 10px; font-size:12px; font-weight:600; }
+.boxadb-pill.on { background:#e6f7ec; color:#237a3b; }
+.boxadb-pill.off { background:#fdecec; color:#b42318; }
+
+.boxadb-url-primary {
+    background:linear-gradient(135deg,#f8fafc 0%,#eef4ff 100%);
+    border:1px solid #dbe6f5; border-radius:10px; padding:14px 16px; margin-bottom:12px;
+}
+.boxadb-url-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.boxadb-url-label { font-size:12px; color:#64748b; font-weight:600; }
+.boxadb-url-value {
+    display:block; margin-top:6px; text-decoration:none; word-break:break-all;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:17px; font-weight:600; color:#1d4ed8;
+}
+.boxadb-url-value:hover { text-decoration:underline; }
+.boxadb-url-hint { margin-top:6px; font-size:11px; color:#94a3b8; }
+.boxadb-url-row {
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:11px 16px; border:1px solid #e5e9f0; border-radius:10px;
+    background:#fff; margin-bottom:12px;
+}
+.boxadb-url-small {
+    display:block; margin-top:4px; text-decoration:none;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:13px; color:#334155;
+}
+.boxadb-url-small:hover { text-decoration:underline; }
+.boxadb-copy {
+    border:1px solid #cbd5e1; background:#fff; color:#475569;
+    border-radius:6px; padding:4px 10px; font-size:12px;
+    cursor:pointer; white-space:nowrap;
+}
+.boxadb-copy:hover { background:#f1f5f9; border-color:#94a3b8; }
+.boxadb-ports { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.boxadb-port-pill {
+    display:inline-block; background:#f1f5f9; border:1px solid #e2e8f0;
+    border-radius:999px; padding:3px 10px; font-size:12px; color:#475569;
+}
+.boxadb-note {
+    background:#fffbeb; border-left:3px solid #f59e0b; border-radius:4px;
+    padding:8px 12px; font-size:12px; color:#92400e;
+}
+</style>
 
 <div class="cbi-map">
   <h2><%:盒子助手运行状态%></h2>
 
   <fieldset class="cbi-section">
     <legend><%:服务状态%></legend>
-    <table class="cbi-section-table">
-      <tr>
-        <td width="30%"><%:主程序%></td>
-        <td><%= badge(running, running and "运行中" or "未运行") %></td>
-      </tr>
-      <tr>
-        <td><%:配对组件 (Node sidecar)%></td>
-        <td><%= badge(sidecar, sidecar and "运行中" or "未运行") %></td>
-      </tr>
-      <tr>
-        <td><%:开机自启%></td>
-        <td><%= sys.call("test -L /etc/rc.d/S95boxadb") == 0 and "已启用" or "未启用" %></td>
-      </tr>
-    </table>
+    <div class="boxadb-status-grid">
+      <div class="boxadb-status-card <%= running and "" or "off" %>">
+        <div class="boxadb-card-title"><%:主程序%> <span class="boxadb-sub">boxadb-bridge</span></div>
+        <div class="boxadb-card-value"><span class="boxadb-dot <%= running and "" or "off" %>"></span><%= running and "运行中" or "未运行" %></div>
+      </div>
+      <div class="boxadb-status-card <%= sidecar and "" or "off" %>">
+        <div class="boxadb-card-title"><%:配对组件%> <span class="boxadb-sub">Node sidecar</span></div>
+        <div class="boxadb-card-value"><span class="boxadb-dot <%= sidecar and "" or "off" %>"></span><%= sidecar and "运行中" or "未运行" %></div>
+      </div>
+    </div>
+    <div class="boxadb-autostart">
+      <span class="boxadb-mini-label"><%:开机自启%></span>
+      <span class="boxadb-pill <%= autostart and "on" or "off" %>"><%= autostart and "已启用" or "未启用" %></span>
+    </div>
   </fieldset>
 
   <fieldset class="cbi-section">
     <legend><%:访问地址%></legend>
-    <table class="cbi-section-table">
-      <tr>
-        <td width="30%"><%:管理页面 (HTTPS)%></td>
-        <td><a href="https://<%=lanip%>:<%=https_port%>/" target="_blank">https://<%=lanip%>:<%=https_port%>/</a></td>
-      </tr>
-      <tr>
-        <td><%:HTTP (自动跳转)%></td>
-        <td><a href="http://<%=lanip%>:<%=port%>/" target="_blank">http://<%=lanip%>:<%=port%>/</a></td>
-      </tr>
-      <tr>
-        <td><%:本地端口%></td>
-        <td>HTTP <%=port%> / HTTPS <%=https_port%> / 配对 <%=pair_port%> (127.0.0.1)</td>
-      </tr>
-    </table>
-    <p style="color:#666;font-size:12px">
-      <%:首次访问 HTTPS 页面会提示证书不受信任，点击「高级 → 继续访问」即可。%>
-    </p>
+    <div class="boxadb-url-primary">
+      <div class="boxadb-url-head">
+        <span class="boxadb-url-label"><%:管理页面 (HTTPS)%></span>
+        <button type="button" class="boxadb-copy" onclick="boxadbCopy('<%=https_url%>', this)"><%:复制%></button>
+      </div>
+      <a class="boxadb-url-value" href="<%=https_url%>" target="_blank"><%=https_url%></a>
+      <div class="boxadb-url-hint"><%:点击地址在新窗口打开 · 首次访问需信任自签证书%></div>
+    </div>
+
+    <div class="boxadb-url-row">
+      <div>
+        <div class="boxadb-url-label"><%:HTTP (自动跳转)%></div>
+        <a class="boxadb-url-small" href="<%=http_url%>" target="_blank"><%=http_url%></a>
+      </div>
+      <button type="button" class="boxadb-copy" onclick="boxadbCopy('<%=http_url%>', this)"><%:复制%></button>
+    </div>
+
+    <div class="boxadb-ports">
+      <span class="boxadb-mini-label"><%:本地端口%></span>
+      <span class="boxadb-port-pill">HTTP <%=port%></span>
+      <span class="boxadb-port-pill">HTTPS <%=https_port%></span>
+      <span class="boxadb-port-pill"><%:配对%> <%=pair_port%> · 127.0.0.1</span>
+    </div>
+
+    <div class="boxadb-note"><%:首次访问 HTTPS 页面会提示证书不受信任，点击「高级 → 继续访问」即可。%></div>
   </fieldset>
 
   <fieldset class="cbi-section">
@@ -79,6 +146,30 @@ end
 </div>
 
 <script type="text/javascript">
+function boxadbCopy(text, btn) {
+    function done() {
+        var old = btn.getAttribute('data-old') || btn.textContent;
+        btn.setAttribute('data-old', old);
+        btn.textContent = '<%:已复制%>';
+        setTimeout(function(){ btn.textContent = old; }, 1500);
+    }
+    function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) {}
+        document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+        fallback();
+    }
+}
+
 function boxadbAction(act) {
     var result = document.getElementById('boxadb-action-result');
     result.textContent = '<%:处理中...%>';
