@@ -124,6 +124,26 @@ UPSTREAM_TAG=v0.1.8 bash scripts/build-release.sh
 
 LuCI 管理：`http://路由器IP/` → 服务 → 盒子助手。
 
+## 同源集成（可选，推荐）
+
+默认盒子助手是独立端口 `:8766` + 自签证书。`scripts/integration/` 提供一套**同源反代**方案，用 haproxy 接管 80/443，让盒子助手与 LuCI 共用端口和证书：
+
+- 访问地址变为 `https://路由器IP/boxadb/`，**无自签证书警告**；
+- LuCI 菜单「服务 → 盒子助手 → 打开盒子助手」一键直达；
+- WebSocket 隧道（ADB 连接）走同源 443，无需额外放行端口；
+- 不修改上游 boxadb 源码，仅设置 UCI 的 `base_path` 与 `https_port`。
+
+**前提**：路由器已安装 `haproxy`（含 SSL 支持）、`openssl`，且 boxadb 正常运行。
+
+```bash
+# 上传 scripts/integration/ 下两个文件到路由器同一目录
+sh setup-reverse-proxy.sh install    # 安装（自动备份原配置到 /root/boxadb/haproxy-backup）
+sh setup-reverse-proxy.sh status     # 查看状态
+sh setup-reverse-proxy.sh uninstall  # 回滚到独立端口模式
+```
+
+原理：haproxy 在 443 终止 TLS（复用 LuCI 证书），按路径分流——`/boxadb/*` 去掉前缀后转给 `127.0.0.1:8765`，其余转给退到 `127.0.0.1:8080` 的 uhttpd。boxadb 的 `BRIDGE_BASE_PATH` 让前端自动生成带前缀的资源与 WS 地址。两种方式都保留：卸载脚本可随时恢复独立端口模式。
+
 ## 配置
 
 UCI 配置文件 `/etc/config/boxadb`：

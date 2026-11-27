@@ -11,7 +11,15 @@ local lanip = uci:get("network", "lan", "ipaddr") or "路由器IP"
 local port = uci:get("boxadb", "config", "port") or "8765"
 local https_port = uci:get("boxadb", "config", "https_port") or "8766"
 local pair_port = uci:get("boxadb", "config", "pair_port") or "8770"
-local https_url = "https://" .. lanip .. ":" .. https_port .. "/"
+local base_path = uci:get("boxadb", "config", "base_path") or ""
+-- 同源反代已启用时，管理页面走 LuCI 的 443 + /boxadb 前缀，无需自签证书
+local integrated = (base_path ~="" and https_port == "0")
+local https_url
+if integrated then
+    https_url = base_path .. "/"
+else
+    https_url = "https://" .. lanip .. ":" .. https_port .. "/"
+end
 local http_url = "http://" .. lanip .. ":" .. port .. "/"
 %>
 
@@ -104,13 +112,17 @@ local http_url = "http://" .. lanip .. ":" .. port .. "/"
     <legend><%:访问地址%></legend>
     <div class="boxadb-url-primary">
       <div class="boxadb-url-head">
-        <span class="boxadb-url-label"><%:管理页面 (HTTPS)%></span>
+        <span class="boxadb-url-label"><%= integrated and "盒子助手（同源 · 与 LuCI 共用证书）" or "管理页面 (HTTPS)" %></span>
         <button type="button" class="boxadb-copy" onclick="boxadbCopy('<%=https_url%>', this)"><%:复制%></button>
       </div>
       <a class="boxadb-url-value" href="<%=https_url%>" target="_blank"><%=https_url%></a>
-      <div class="boxadb-url-hint"><%:点击地址在新窗口打开 · 首次访问需信任自签证书%></div>
+      <div class="boxadb-url-hint"><%= integrated and "点击在新窗口打开 · 无需信任自签证书" or "点击地址在新窗口打开 · 首次访问需信任自签证书" %></div>
+      <% if integrated then %>
+      <a class="cbi-button cbi-button-action" style="display:inline-block;margin-top:12px;text-decoration:none" href="<%=https_url%>" target="_blank"><%:打开盒子助手%> →</a>
+      <% end %>
     </div>
 
+    <% if not integrated then %>
     <div class="boxadb-url-row">
       <div>
         <div class="boxadb-url-label"><%:HTTP (自动跳转)%></div>
@@ -118,15 +130,20 @@ local http_url = "http://" .. lanip .. ":" .. port .. "/"
       </div>
       <button type="button" class="boxadb-copy" onclick="boxadbCopy('<%=http_url%>', this)"><%:复制%></button>
     </div>
+    <% end %>
 
     <div class="boxadb-ports">
       <span class="boxadb-mini-label"><%:本地端口%></span>
       <span class="boxadb-port-pill">HTTP <%=port%></span>
+      <% if integrated then %>
+      <span class="boxadb-port-pill"><%:管理%> 443 · /boxadb</span>
+      <% else %>
       <span class="boxadb-port-pill">HTTPS <%=https_port%></span>
+      <% end %>
       <span class="boxadb-port-pill"><%:配对%> <%=pair_port%> · 127.0.0.1</span>
     </div>
 
-    <div class="boxadb-note"><%:首次访问 HTTPS 页面会提示证书不受信任，点击「高级 → 继续访问」即可。%></div>
+    <div class="boxadb-note"><%= integrated and "已启用同源反代：盒子助手与 LuCI 共用 443 端口和证书，直接在菜单中打开即可。" or "首次访问 HTTPS 页面会提示证书不受信任，点击「高级 → 继续访问」即可。" %></div>
   </fieldset>
 
   <fieldset class="cbi-section">
