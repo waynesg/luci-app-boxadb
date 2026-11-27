@@ -1,0 +1,138 @@
+name: 同步上游并发布 Release
+
+# 每天检查上游 wukongdaily/boxadb 是否有新版本；
+# 有新版本则重新交叉编译后端、同步源码、打 tag 并发布预构建包。
+# 也可在 Actions 页面手动触发，指定 tag 或强制重发。
+
+on:
+  schedule:
+    - cron: '17 2 * * *'   # UTC 02:17 = 北京时间 10:17
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: '指定上游 tag（留空则取上游最新 release）'
+        required: false
+        type: string
+      force:
+        description: '强制重新构建并发布（即使版本未变化）'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-release
+  cancel-in-progress: false
+
+jobs:
+  sync-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 读取当前版本
+        id: current
+        run: |
+          ver=$(grep -m1 '^PKG_VERSION:=' boxadb/Makefile | cut -d= -f2 | tr -d '[:space:]')
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "当前版本: $ver"
+
+      - name: 查询上游最新版本
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ inputs.upstream_tag }}"
+          if [ -z "$tag" ]; then
+            tag=$(curl -fsSL --retry 3 https://api.github.com/repos/wukongdaily/boxadb/releases/latest \
+              | jq -r '.tag_name')
+          fi
+          if [ -z "$tag" ] || [ "$tag" = "null" ]; then
+            echo "错误: 无法确定上游版本" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "上游版本: $tag"
+
+      - name: 判断是否需要发布
+        id: gate
+        run: |
+          if [ "${{ inputs.force }}" = "true" ] || \
+             [ "${{ steps.current.outputs.version }}" != "${{ steps.upstream.outputs.version }}" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "需要更新：${{ steps.current.outputs.version }} -> ${{ steps.upstream.outputs.version }}"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "版本已是最新（${{ steps.current.outputs.version }}），跳过"
+          fi
+
+      - name: 安装 Go 1.21
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+          cache: false
+
+      - name: 构建预构建包
+        if: steps.gate.outputs.run == 'true'
+        env:
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+        run: bash scripts/build-release.sh
+
+      - name: 同步二进制与版本号到源码
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          ver="${{ steps.upstream.outputs.version }}"
+          cp dist/boxadb-bridge-linux-amd64 boxadb/files/boxadb-bridge
+          cp .build-release/src/pair/*.js boxadb/files/pair/
+          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${ver}/" boxadb/Makefile luci-app-boxadb/Makefile
+          # 同步 README 中版本化的安装命令
+          sed -i -E \
+            -e "s/boxadb_[0-9]+\.[0-9]+\.[0-9]+-1_x86_64\.ipk/boxadb_${ver}-1_x86_64.ipk/g" \
+            -e "s/luci-app-boxadb_[0-9]+\.[0-9]+\.[0-9]+-1_all\.ipk/luci-app-boxadb_${ver}-1_all.ipk/g" \
+            README.md
+
+      - name: 提交版本更新
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "源码无变化，无需提交"
+          else
+            git commit -m "chore: sync upstream ${{ steps.upstream.outputs.tag }}"
+            git push origin HEAD:main
+          fi
+
+      - name: 打版本 tag
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          tag="${{ steps.upstream.outputs.tag }}"
+          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
+            echo "tag ${tag} 已存在，跳过"
+          else
+            git tag -a "${tag}" -m "BoxADB ${tag} for OpenWrt/ImmortalWrt"
+            git push origin "${tag}"
+          fi
+
+      - name: 创建或更新 Release
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.upstream.outputs.tag }}"
+          notes="自动同步上游 wukongdaily/boxadb ${tag} 构建。包含 opkg 双包、apk 设备部署归档与管理脚本，校验和见 SHA256SUMS。"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" dist/* --clobber
+          else
+            gh release create "${tag}" dist/* --verify-tag \
+              --title "BoxADB ${tag} for OpenWrt" --notes "${notes}"
+          fi
+          echo "Release 已发布: https://github.com/waynesg/luci-app-boxadb/releases/tag/${tag}"

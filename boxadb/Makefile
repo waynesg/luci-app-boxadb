@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=boxadb
-PKG_VERSION:=0.1.5
+PKG_VERSION:=0.1.8
 PKG_RELEASE:=1
 
 PKG_LICENSE:=MIT

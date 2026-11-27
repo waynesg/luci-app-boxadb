@@ -33,6 +33,12 @@ luci-app-boxadb/
 │   ├── Makefile
 │   ├── luasrc/                # controller / model / view
 │   └── po/zh_Hans/            # 简体中文翻译
+├── scripts/                   # 构建脚本 + 路由器端管理脚本
+│   ├── build-release.sh       # 预构建包生成器（本地/CI 共用）
+│   ├── manage.sh              # apk 设备生命周期管理
+│   ├── deploy.sh              # 一键部署（自动识别 apk/opkg）
+│   └── diagnose.sh            # 故障诊断
+├── .github/workflows/         # 上游同步与 Release 自动化
 ├── README.md
 └── LICENSE
 ```
@@ -62,21 +68,54 @@ make package/luci-app-boxadb/compile V=s
 
 生成的 ipk 位于 `bin/packages/x86_64/base/`。
 
-### 方式二：直接使用已构建的 ipk
+### 方式二：直接使用 Release 预构建包
 
-Release 页面提供预构建的 ipk（opkg 版）和 data 归档（apk 版 ImmortalWrt 25.12+）。
+[Releases 页面](https://github.com/waynesg/luci-app-boxadb/releases) 提供以下资产：
+
+| 资产 | 适用设备 |
+|---|---|
+| `boxadb_<ver>-1_x86_64.ipk` | opkg 版 OpenWrt 22.03 / 23.05（后端） |
+| `luci-app-boxadb_<ver>-1_all.ipk` | opkg 版（LuCI 界面） |
+| `boxadb-data.tar.gz` + `manage.sh` | apk 版 ImmortalWrt 25.12+ |
+| `deploy.sh` / `diagnose.sh` | 一键部署 / 故障诊断 |
+| `boxadb-bridge-linux-amd64` | 独立静态二进制（备用） |
+| `SHA256SUMS` | 全部资产的校验和 |
 
 **opkg 版**（OpenWrt 22.03 / 23.05）：
 
 ```bash
-opkg install boxadb_0.1.5-1_x86_64.ipk
-opkg install luci-app-boxadb_0.1.5-1_all.ipk
+opkg install boxadb_0.1.8-1_x86_64.ipk
+opkg install luci-app-boxadb_0.1.8-1_all.ipk
 ```
 
-**apk 版**（ImmortalWrt 25.12+，无 opkg）：
+**apk 版**（ImmortalWrt 25.12+，无 opkg）：把 `boxadb-data.tar.gz`、`manage.sh`、`deploy.sh`、`diagnose.sh` 上传到路由器同一目录，然后：
 
 ```bash
-sh manage.sh install
+sh manage.sh install    # 或 sh deploy.sh 自动识别包管理器
+```
+
+校验下载完整性：
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+## 自动跟随上游更新
+
+`.github/workflows/upstream-release.yml` 每天检查上游 [wukongdaily/boxadb](https://github.com/wukongdaily/boxadb) 的最新 Release：
+
+- 发现新版本 → 下载源码，用 Go 1.21 交叉编译 `linux/amd64` 静态二进制（`-tags withwebapp`）；
+- 同步二进制与配对脚本到 `boxadb/files/`，更新两个 Makefile 的 `PKG_VERSION` 和 README 中的安装命令；
+- 提交到 `main`、打同名 tag、发布 Release 并上传全部预构建资产；
+- 版本未变化时直接跳过，不产生多余提交。
+
+也可在 GitHub Actions 页面手动运行，指定 `upstream_tag` 或勾选 `force` 强制重发。
+
+本地复现构建（需要 Go 1.21+）：
+
+```bash
+UPSTREAM_TAG=v0.1.8 bash scripts/build-release.sh
+# 产物在 dist/
 ```
 
 ### 使用

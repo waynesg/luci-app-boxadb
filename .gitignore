@@ -6,3 +6,5 @@ tmp/
 logs/
 *.ipk
 .DS_Store
+dist/
+.build-release/

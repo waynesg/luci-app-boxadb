@@ -5,7 +5,7 @@ LUCI_DESCRIPTION:=Web UI for BoxADB - web-based ADB toolbox for TV boxes. Config
 LUCI_DEPENDS:=+boxadb
 LUCI_PKGARCH:=all
 
-PKG_VERSION:=0.1.5
+PKG_VERSION:=0.1.8
 PKG_RELEASE:=1
 LUCI_MAINTAINER:=wukongdaily
 
