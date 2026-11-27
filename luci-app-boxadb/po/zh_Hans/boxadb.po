@@ -1,0 +1,80 @@
+msgid "BoxADB"
+msgstr "盒子助手"
+
+msgid "Configuration"
+msgstr "配置"
+
+msgid "Running Status"
+msgstr "运行状态"
+
+msgid "Service Settings"
+msgstr "服务设置"
+
+msgid "Advanced Settings"
+msgstr "高级设置"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Listen Address"
+msgstr "监听地址"
+
+msgid "HTTP Port"
+msgstr "HTTP 端口"
+
+msgid "HTTPS Port"
+msgstr "HTTPS 端口"
+
+msgid "Pairing Port"
+msgstr "配对端口"
+
+msgid "Private Targets Only"
+msgstr "仅允许私网目标"
+
+msgid "State Directory"
+msgstr "状态目录"
+
+msgid "Base Path"
+msgstr "访问路径前缀"
+
+msgid "Extra TLS Hosts"
+msgstr "证书附加主机"
+
+msgid "Main Program"
+msgstr "主程序"
+
+msgid "Pairing Sidecar (Node)"
+msgstr "配对组件 (Node sidecar)"
+
+msgid "Auto Start"
+msgstr "开机自启"
+
+msgid "Access URLs"
+msgstr "访问地址"
+
+msgid "Service Actions"
+msgstr "服务操作"
+
+msgid "Restart Service"
+msgstr "重启服务"
+
+msgid "Stop Service"
+msgstr "停止服务"
+
+msgid "Start Service"
+msgstr "启动服务"
+
+msgid "Recent Logs"
+msgstr "最近日志"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Not Running"
+msgstr "未运行"

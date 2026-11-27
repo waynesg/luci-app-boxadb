@@ -1,0 +1,8 @@
+# OpenWrt build artifacts
+bin/
+build_dir/
+staging_dir/
+tmp/
+logs/
+*.ipk
+.DS_Store

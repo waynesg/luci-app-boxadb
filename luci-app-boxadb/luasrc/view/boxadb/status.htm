@@ -1,0 +1,99 @@
+<%+header%>
+
+<%
+local sys = require "luci.sys"
+local uci = require "luci.model.uci".cursor()
+
+local running = sys.call("pidof boxadb-bridge >/dev/null 2>&1") == 0
+local sidecar = sys.call("pgrep -f 'node.*boxadb/pair/daemon.js' >/dev/null 2>&1") == 0
+local lanip = uci:get("network", "lan", "ipaddr") or "路由器IP"
+local port = uci:get("boxadb", "config", "port") or "8765"
+local https_port = uci:get("boxadb", "config", "https_port") or "8766"
+local pair_port = uci:get("boxadb", "config", "pair_port") or "8770"
+
+local function badge(ok, text)
+    if ok then
+        return "<span style='color:#2b8c3e;font-weight:bold'>● " .. text .. "</span>"
+    else
+        return "<span style='color:#c0392b;font-weight:bold'>● " .. text .. "</span>"
+    end
+end
+%>
+
+<div class="cbi-map">
+  <h2><%:盒子助手运行状态%></h2>
+
+  <fieldset class="cbi-section">
+    <legend><%:服务状态%></legend>
+    <table class="cbi-section-table">
+      <tr>
+        <td width="30%"><%:主程序%></td>
+        <td><%= badge(running, running and "运行中" or "未运行") %></td>
+      </tr>
+      <tr>
+        <td><%:配对组件 (Node sidecar)%></td>
+        <td><%= badge(sidecar, sidecar and "运行中" or "未运行") %></td>
+      </tr>
+      <tr>
+        <td><%:开机自启%></td>
+        <td><%= sys.call("test -L /etc/rc.d/S95boxadb") == 0 and "已启用" or "未启用" %></td>
+      </tr>
+    </table>
+  </fieldset>
+
+  <fieldset class="cbi-section">
+    <legend><%:访问地址%></legend>
+    <table class="cbi-section-table">
+      <tr>
+        <td width="30%"><%:管理页面 (HTTPS)%></td>
+        <td><a href="https://<%=lanip%>:<%=https_port%>/" target="_blank">https://<%=lanip%>:<%=https_port%>/</a></td>
+      </tr>
+      <tr>
+        <td><%:HTTP (自动跳转)%></td>
+        <td><a href="http://<%=lanip%>:<%=port%>/" target="_blank">http://<%=lanip%>:<%=port%>/</a></td>
+      </tr>
+      <tr>
+        <td><%:本地端口%></td>
+        <td>HTTP <%=port%> / HTTPS <%=https_port%> / 配对 <%=pair_port%> (127.0.0.1)</td>
+      </tr>
+    </table>
+    <p style="color:#666;font-size:12px">
+      <%:首次访问 HTTPS 页面会提示证书不受信任，点击「高级 → 继续访问」即可。%>
+    </p>
+  </fieldset>
+
+  <fieldset class="cbi-section">
+    <legend><%:服务操作%></legend>
+    <p>
+      <button class="cbi-button cbi-button-apply" onclick="boxadbAction('restart')"><%:重启服务%></button>
+      <button class="cbi-button cbi-button-reset" onclick="boxadbAction('stop')"><%:停止服务%></button>
+      <button class="cbi-button cbi-button-apply" onclick="boxadbAction('start')"><%:启动服务%></button>
+    </p>
+    <p id="boxadb-action-result" style="font-weight:bold"></p>
+  </fieldset>
+
+  <fieldset class="cbi-section">
+    <legend><%:最近日志%></legend>
+    <pre style="background:#f5f5f5;padding:10px;max-height:240px;overflow:auto;font-size:12px"><%= sys.exec("logread 2>/dev/null | grep -i boxadb | tail -30") %></pre>
+  </fieldset>
+</div>
+
+<script type="text/javascript">
+function boxadbAction(act) {
+    var result = document.getElementById('boxadb-action-result');
+    result.textContent = '<%:处理中...%>';
+    luci.request('<%=luci.dispatcher.build_url("admin/services/boxadb/action")%>',
+        { action: act },
+        function(r) {
+            result.textContent = (r && r.result === 'ok')
+                ? '<%:操作成功，正在刷新...%>'
+                : '<%:操作失败%>';
+            if (r && r.result === 'ok') setTimeout(function(){ location.reload(); }, 1200);
+        },
+        null,
+        { method: 'post' }
+    );
+}
+</script>
+
+<%+footer%>

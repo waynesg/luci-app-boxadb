@@ -1,0 +1,130 @@
+# luci-app-boxadb
+
+[盒子助手 BoxADB](https://github.com/wukongdaily/boxadb) 的 OpenWrt / ImmortalWrt LuCI 插件。
+
+一个网页连接局域网内的电视盒子 / Android TV，可装 APK、终端、遥控器、截图、重启。本插件把网页与 ADB 桥集成到路由器，局域网内任何设备的浏览器打开即用，并附带 LuCI 管理界面。
+
+## 功能
+
+- **自托管服务**：网页与 ADB 桥同源（`https://路由器IP:8766/`），无需在每台电脑开桥接程序
+- **LuCI 管理**：服务 → 盒子助手
+  - 配置页：启用、监听地址、HTTP/HTTPS/配对端口、私网白名单、状态目录等
+  - 状态页：主程序/配对组件运行状态、访问链接、重启/停止/启动、最近日志
+- **无线调试配对**：通过 Node.js sidecar 支持 TLS 1.3 外部 PSK 配对（谷歌 TV 等需要配对码的设备）；普通盒子只需开 USB 调试即可连接
+- **内置 HTTPS**：自签证书（ECDSA P-256），证书与配对凭据持久化，重启不失效
+
+## 组成
+
+| 包 | 架构 | 说明 |
+|---|---|---|
+| `boxadb` | x86_64 | 后端：预编译静态二进制 + Node 配对脚本 + UCI 配置 + init.d |
+| `luci-app-boxadb` | all | LuCI 管理界面 |
+
+依赖：`node`（OpenWrt 仓库的 musl 原生包，配对能力所需）。
+
+## 仓库结构
+
+```
+luci-app-boxadb/
+├── boxadb/                    # 后端服务包（x86_64）
+│   ├── Makefile
+│   └── files/                 # 二进制、配对脚本、UCI 配置、init.d
+├── luci-app-boxadb/           # LuCI 界面包（all）
+│   ├── Makefile
+│   ├── luasrc/                # controller / model / view
+│   └── po/zh_Hans/            # 简体中文翻译
+├── README.md
+└── LICENSE
+```
+
+## 安装
+
+### 方式一：SDK 编译（推荐）
+
+本仓库含两个独立包，需分别放入 SDK 对应目录：
+
+```bash
+# 后端包 → package/
+git clone https://github.com/waynesg/luci-app-boxadb.git
+cp -r luci-app-boxadb/boxadb <sdk>/package/
+
+# 界面包 → feeds/luci/applications/
+cp -r luci-app-boxadb/luci-app-boxadb <sdk>/feeds/luci/applications/
+# 或放入 package/ 亦可（luci.mk 通用）
+
+cd <sdk>
+./scripts/feeds update luci && ./scripts/feeds install -a
+make menuconfig   # Network → Web Servers/Proxies → boxadb
+                  # LuCI → Applications → luci-app-boxadb
+make package/boxadb/compile V=s
+make package/luci-app-boxadb/compile V=s
+```
+
+生成的 ipk 位于 `bin/packages/x86_64/base/`。
+
+### 方式二：直接使用已构建的 ipk
+
+Release 页面提供预构建的 ipk（opkg 版）和 data 归档（apk 版 ImmortalWrt 25.12+）。
+
+**opkg 版**（OpenWrt 22.03 / 23.05）：
+
+```bash
+opkg install boxadb_0.1.5-1_x86_64.ipk
+opkg install luci-app-boxadb_0.1.5-1_all.ipk
+```
+
+**apk 版**（ImmortalWrt 25.12+，无 opkg）：
+
+```bash
+sh manage.sh install
+```
+
+### 使用
+
+浏览器打开 `https://路由器IP:8766/`（首次提示证书不受信任，点「高级 → 继续访问」）。
+
+LuCI 管理：`http://路由器IP/` → 服务 → 盒子助手。
+
+## 配置
+
+UCI 配置文件 `/etc/config/boxadb`：
+
+```
+config boxadb 'config'
+    option enable '1'
+    option host '0.0.0.0'
+    option port '8765'
+    option https_port '8766'
+    option pair_port '8770'
+    option private_only '1'
+    option state_dir '/etc/boxadb'
+    option base_path ''
+    option tls_hosts ''
+```
+
+| 项 | 默认 | 说明 |
+|---|---|---|
+| `enable` | 1 | 开机自启 |
+| `host` | 0.0.0.0 | 监听地址 |
+| `port` | 8765 | HTTP 端口（自动跳转 HTTPS） |
+| `https_port` | 8766 | HTTPS 端口，0 表示关闭 |
+| `pair_port` | 8770 | 配对 sidecar 本地端口（仅 127.0.0.1） |
+| `private_only` | 1 | 仅允许连接私网地址，防 SSRF |
+| `state_dir` | /etc/boxadb | 证书与配对凭据目录 |
+| `base_path` | 空 | 子路径部署前缀 |
+| `tls_hosts` | 空 | 额外加入证书的域名/IP（逗号分隔） |
+
+## 安全说明
+
+- 服务无登录密码。默认仅允许连接局域网/VPN 私网地址（`private_only=1`）。
+- 请勿把 8765/8766 端口暴露到公网，仅在信任的网络内使用。
+- 内置自签证书首次访问需手动信任，证书持久化在 `state_dir`。
+
+## 致谢
+
+- 上游项目：[wukongdaily/boxadb](https://github.com/wukongdaily/boxadb)（MIT）
+- ADB 协议引擎：[@yume-chan/ya-webadb](https://github.com/yume-chan/ya-webadb)（MIT）
+
+## 许可
+
+MIT
