@@ -10,6 +10,13 @@ PKG_MAINTAINER:=wukongdaily
 
 include $(INCLUDE_DIR)/package.mk
 
+# This is a files-only package: the binary and Node sidecar are shipped in
+# ./files, there is no upstream source tarball and no Makefile in PKG_BUILD_DIR.
+# Suppress the buildroot defaults that would run `make -C $(PKG_BUILD_DIR)`.
+Build/Prepare=
+Build/Configure=
+Build/Compile=
+
 define Package/boxadb
   SECTION:=net
   CATEGORY:=Network
