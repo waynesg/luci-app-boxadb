@@ -41,6 +41,17 @@ EOF
     enable=$(cfg enable 1)
     [ "$enable" = "1" ] || return 0
 
+    # 有些固件开机时在 rc.local 里重启网络，lo 会短暂消失；此时启动 Node
+    # 配对 sidecar 绑定 127.0.0.1:<pair_port> 会报 EADDRNOTAVAIL 并崩溃，
+    # 且不会自愈，状态页就会显示「配对组件 Node sidecar 未运行」。
+    # 先等回环地址就绪（最多 30 秒），正常情况下第一次检查就通过。
+    local wait_i=0
+    while [ "$wait_i" -lt 30 ]; do
+        ip -4 addr show dev lo 2>/dev/null | grep -q 'inet 127\.0\.0\.1' && break
+        wait_i=$((wait_i + 1))
+        sleep 1
+    done
+
     host=$(cfg host 0.0.0.0)
     port=$(cfg port 8765)
     https_port=$(cfg https_port 8766)
