@@ -7,76 +7,75 @@ local uci = require "luci.model.uci".cursor()
 local running = sys.call("pidof boxadb-bridge >/dev/null 2>&1") == 0
 local sidecar = sys.call("pgrep -f 'node.*boxadb/pair/daemon.js' >/dev/null 2>&1") == 0
 local autostart = sys.call("test -L /etc/rc.d/S95boxadb") == 0
+local healthy = running and sidecar and autostart
 local lanip = uci:get("network", "lan", "ipaddr") or "路由器IP"
 local port = uci:get("boxadb", "config", "port") or "8765"
 local https_port = uci:get("boxadb", "config", "https_port") or "8766"
 local pair_port = uci:get("boxadb", "config", "pair_port") or "8770"
 local https_url = "https://" .. lanip .. ":" .. https_port .. "/"
 local http_url = "http://" .. lanip .. ":" .. port .. "/"
+
+local ICON_DONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>'
+local ICON_ERROR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>'
+local ICON_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'
+local ICON_TOOLS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.7 7.7l-6.9 6.9a2.8 2.8 0 0 1-4-4l6.9-6.9a6 6 0 0 1 7.7-7.7z"/></svg>'
+local ICON_LOG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h16M4 10h16M4 15h11M4 20h7"/></svg>'
 %>
 
 <style>
-.boxadb-status-grid { display:flex; gap:12px; flex-wrap:wrap; margin:10px 0 14px; }
-.boxadb-status-card {
-    flex:1 1 230px; min-width:200px;
-    background:#fff; border:1px solid #e5e9f0; border-left:4px solid #2f9e44;
-    border-radius:10px; padding:14px 16px;
-    box-shadow:0 2px 8px rgba(15,23,42,.05);
+/* 与 autoupdate 升级状态卡片一致的视觉语言：复用 Carbon 的 --cb-* 变量 */
+.bx-card {
+  --bx-accent: var(--cb-accent, #4f5bea);
+  --bx-accent-strong: var(--cb-accent-strong, #3d49d6);
+  --bx-accent-t: var(--cb-accent-t, rgba(79,91,234,.11));
+  position: relative; overflow: hidden; margin: 12px 0;
+  padding: 15px 17px;
+  background: linear-gradient(135deg, var(--bx-accent-t), transparent 62%), var(--cb-card, #fff);
+  border: 1px solid var(--cb-border, #e3e6f0);
+  border-radius: var(--cb-radius-md, 12px);
+  box-shadow: var(--cb-shadow, 0 2px 10px rgba(0,0,0,.06));
+  font-family: var(--cb-font, inherit);
 }
-.boxadb-status-card.off { border-left-color:#e03131; }
-.boxadb-card-title { font-size:12px; color:#64748b; margin-bottom:8px; letter-spacing:.02em; }
-.boxadb-sub { color:#94a3b8; font-size:11px; margin-left:4px; }
-.boxadb-card-value { font-size:19px; font-weight:650; color:#0f172a; display:flex; align-items:center; gap:10px; }
-.boxadb-dot {
-    width:11px; height:11px; border-radius:50%; flex:none;
-    background:#2f9e44; box-shadow:0 0 0 4px rgba(47,158,68,.14);
-}
-.boxadb-dot.off { background:#e03131; box-shadow:0 0 0 4px rgba(224,49,49,.14); }
-.boxadb-autostart { display:flex; align-items:center; gap:10px; padding-top:2px; }
-.boxadb-mini-label { font-size:12px; color:#64748b; font-weight:600; }
-.boxadb-pill { display:inline-flex; align-items:center; border-radius:999px; padding:3px 10px; font-size:12px; font-weight:600; }
-.boxadb-pill.on { background:#e6f7ec; color:#237a3b; }
-.boxadb-pill.off { background:#fdecec; color:#b42318; }
+.bx-card.is-done { --bx-accent: var(--cb-green, #2c9c69); --bx-accent-strong: var(--cb-green, #2c9c69); --bx-accent-t: var(--cb-green-t, rgba(44,156,105,.12)); }
+.bx-card.is-error { --bx-accent: var(--cb-red, #e64545); --bx-accent-strong: var(--cb-red, #e64545); --bx-accent-t: var(--cb-red-t, rgba(230,69,69,.12)); }
+.bx-card.is-idle { --bx-accent: var(--cb-gray, #8a94a6); --bx-accent-strong: var(--cb-gray, #8a94a6); --bx-accent-t: rgba(127,127,127,.1); }
+.bx-card .bx-head { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.bx-card .bx-badge { width: 30px; height: 30px; flex: 0 0 auto; border-radius: 9px; display: grid; place-items: center; background: var(--bx-accent-t); color: var(--bx-accent); }
+.bx-card .bx-badge svg { width: 17px; height: 17px; }
+.bx-card .bx-title { font-size: 14px; font-weight: 700; color: var(--cb-text, #222); letter-spacing: .02em; }
+.bx-card .bx-time { margin-left: auto; font: 11px/1 var(--cb-mono, monospace); color: var(--cb-text-3, #889); background: var(--cb-chip, rgba(127,127,127,.08)); border: 1px solid var(--cb-chip-edge, transparent); border-radius: 99px; padding: 5px 9px; white-space: nowrap; }
+.bx-card .bx-time.on { color: var(--bx-accent); background: var(--bx-accent-t); border-color: transparent; }
+.bx-card .bx-msg { min-height: 20px; padding: 1px 0 8px; font-size: 13px; line-height: 1.6; color: var(--cb-text-2, #555); overflow-wrap: anywhere; }
 
-.boxadb-url-primary {
-    background:linear-gradient(135deg,#f8fafc 0%,#eef4ff 100%);
-    border:1px solid #dbe6f5; border-radius:10px; padding:14px 16px; margin-bottom:12px;
+/* 服务状态：三节点步骤条（对应 autoupdate 的 au-steps） */
+.bx-steps { display: flex; justify-content: space-between; gap: 6px; margin-top: 12px; }
+.bx-step { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.bx-step i { width: 13px; height: 13px; border-radius: 50%; background: var(--cb-seg-track, rgba(127,127,127,.16)); border: 2px solid var(--cb-border-strong, transparent); transition: all .35s; }
+.bx-step span { font-size: 11px; color: var(--cb-text-2, #555); white-space: nowrap; }
+.bx-step em { font-size: 10px; font-style: normal; color: var(--cb-text-3, #889); }
+.bx-step.done i { background: var(--cb-green, #2c9c69); border-color: var(--cb-green, #2c9c69); }
+.bx-step.done span { color: var(--cb-text, #222); font-weight: 600; }
+.bx-step.error i { background: var(--cb-red, #e64545); border-color: var(--cb-red, #e64545); }
+.bx-step.error span { color: var(--cb-red, #e64545); font-weight: 700; }
+
+/* 访问地址 */
+.bx-url {
+  display: block; margin: 4px 0 8px; text-decoration: none; word-break: break-all;
+  font-family: var(--cb-mono, monospace); font-size: 15px; font-weight: 600; color: var(--bx-accent);
 }
-.boxadb-url-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.boxadb-url-label { font-size:12px; color:#64748b; font-weight:600; }
-.boxadb-url-value {
-    display:block; margin-top:6px; text-decoration:none; word-break:break-all;
-    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    font-size:17px; font-weight:600; color:#1d4ed8;
-}
-.boxadb-url-value:hover { text-decoration:underline; }
-.boxadb-url-hint { margin-top:6px; font-size:11px; color:#94a3b8; }
-.boxadb-url-row {
-    display:flex; align-items:center; justify-content:space-between; gap:12px;
-    padding:11px 16px; border:1px solid #e5e9f0; border-radius:10px;
-    background:#fff; margin-bottom:12px;
-}
-.boxadb-url-small {
-    display:block; margin-top:4px; text-decoration:none;
-    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    font-size:13px; color:#334155;
-}
-.boxadb-url-small:hover { text-decoration:underline; }
-.boxadb-copy {
-    border:1px solid #cbd5e1; background:#fff; color:#475569;
-    border-radius:6px; padding:4px 10px; font-size:12px;
-    cursor:pointer; white-space:nowrap;
-}
-.boxadb-copy:hover { background:#f1f5f9; border-color:#94a3b8; }
-.boxadb-ports { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
-.boxadb-port-pill {
-    display:inline-block; background:#f1f5f9; border:1px solid #e2e8f0;
-    border-radius:999px; padding:3px 10px; font-size:12px; color:#475569;
-}
-.boxadb-note {
-    background:#fffbeb; border-left:3px solid #f59e0b; border-radius:4px;
-    padding:8px 12px; font-size:12px; color:#92400e;
-}
+.bx-url:hover { text-decoration: underline; }
+.bx-url-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--cb-border, #e3e6f0); }
+.bx-url-row .bx-url-small { display: block; margin-top: 4px; text-decoration: none; font-family: var(--cb-mono, monospace); font-size: 15px; color: var(--bx-accent); opacity: .75; }
+.bx-url-row .bx-url-small:hover { text-decoration: underline; }
+.bx-copy { border: 1px solid var(--cb-border-strong, #cbd5e1); background: var(--cb-card, #fff); color: var(--cb-text-2, #555); border-radius: 8px; padding: 5px 11px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.bx-copy:hover { color: var(--bx-accent); border-color: var(--bx-accent); }
+.bx-ports { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.bx-port-pill { display: inline-block; background: var(--cb-chip, rgba(127,127,127,.08)); border: 1px solid var(--cb-chip-edge, transparent); border-radius: 99px; padding: 4px 10px; font: 11px/1 var(--cb-mono, monospace); color: var(--cb-text-2, #555); }
+.bx-note { margin-top: 10px; padding: 8px 11px; border-radius: 8px; background: var(--cb-accent-t, rgba(79,91,234,.11)); color: var(--cb-text-2, #555); font-size: 12px; line-height: 1.5; }
+.bx-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.bx-log { background: var(--cb-chip, rgba(127,127,127,.08)) !important; border: 1px solid var(--cb-border, #e3e6f0); border-radius: 8px; padding: 10px !important; max-height: 220px; overflow: auto; font-size: 11px; color: var(--cb-text-2, #555); }
+#bx-action-result { font-weight: 600; color: var(--bx-accent); }
+@media(max-width:520px){ .bx-step span { font-size: 10px; } .bx-url { font-size: 14px; } }
 </style>
 
 <div class="cbi-map">
@@ -84,64 +83,74 @@ local http_url = "http://" .. lanip .. ":" .. port .. "/"
 
   <fieldset class="cbi-section">
     <legend><%:服务状态%></legend>
-    <div class="boxadb-status-grid">
-      <div class="boxadb-status-card <%= running and "" or "off" %>">
-        <div class="boxadb-card-title"><%:主程序%> <span class="boxadb-sub">boxadb-bridge</span></div>
-        <div class="boxadb-card-value"><span class="boxadb-dot <%= running and "" or "off" %>"></span><%= running and "运行中" or "未运行" %></div>
+    <div id="bx-service" class="bx-card <%= healthy and "is-done" or "is-error" %>">
+      <div class="bx-head">
+        <span class="bx-badge"><%= healthy and ICON_DONE or ICON_ERROR %></span>
+        <span class="bx-title"><%:服务状态%></span>
+        <span class="bx-time <%= healthy and "on" or "" %>"><%= healthy and "全部正常" or "存在异常" %></span>
       </div>
-      <div class="boxadb-status-card <%= sidecar and "" or "off" %>">
-        <div class="boxadb-card-title"><%:配对组件%> <span class="boxadb-sub">Node sidecar</span></div>
-        <div class="boxadb-card-value"><span class="boxadb-dot <%= sidecar and "" or "off" %>"></span><%= sidecar and "运行中" or "未运行" %></div>
+      <div class="bx-msg"><%= healthy and "盒子助手主程序与无线配对组件均在运行，开机自启已启用。" or "有组件未就绪，无线调试配对可能不可用；可在下方重启服务后重试。" %></div>
+      <div class="bx-steps">
+        <div class="bx-step <%= running and "done" or "error" %>"><i></i><span><%:主程序%></span><em>boxadb-bridge · <%= running and "运行中" or "未运行" %></em></div>
+        <div class="bx-step <%= sidecar and "done" or "error" %>"><i></i><span><%:配对组件%></span><em>Node sidecar · <%= sidecar and "运行中" or "未运行" %></em></div>
+        <div class="bx-step <%= autostart and "done" or "error" %>"><i></i><span><%:开机自启%></span><em><%= autostart and "已启用" or "未启用" %></em></div>
       </div>
-    </div>
-    <div class="boxadb-autostart">
-      <span class="boxadb-mini-label"><%:开机自启%></span>
-      <span class="boxadb-pill <%= autostart and "on" or "off" %>"><%= autostart and "已启用" or "未启用" %></span>
     </div>
   </fieldset>
 
   <fieldset class="cbi-section">
     <legend><%:访问地址%></legend>
-    <div class="boxadb-url-primary">
-      <div class="boxadb-url-head">
-        <span class="boxadb-url-label"><%:管理页面 (HTTPS)%></span>
-        <button type="button" class="boxadb-copy" onclick="boxadbCopy('<%=https_url%>', this)"><%:复制%></button>
+    <div id="bx-access" class="bx-card">
+      <div class="bx-head">
+        <span class="bx-badge"><%= ICON_LINK %></span>
+        <span class="bx-title"><%:访问地址%></span>
+        <span class="bx-time on">HTTPS</span>
       </div>
-      <a class="boxadb-url-value" href="<%=https_url%>" target="_blank"><%=https_url%></a>
-      <div class="boxadb-url-hint"><%:点击地址在新窗口打开 · 首次访问需信任自签证书%></div>
-    </div>
-
-    <div class="boxadb-url-row">
-      <div>
-        <div class="boxadb-url-label"><%:HTTP (自动跳转)%></div>
-        <a class="boxadb-url-small" href="<%=http_url%>" target="_blank"><%=http_url%></a>
+      <div class="bx-msg"><%:管理页面 (HTTPS) · 点击地址在新窗口打开，首次访问需信任自签证书%></div>
+      <a class="bx-url" href="<%=https_url%>" target="_blank"><%=https_url%></a>
+      <div style="margin:0 0 4px"><button type="button" class="bx-copy" onclick="boxadbCopy('<%=https_url%>', this)"><%:复制 HTTPS 地址%></button></div>
+      <div class="bx-url-row">
+        <div>
+          <div class="bx-title" style="font-size:12px"><%:HTTP 入口（点开会自动跳转到 HTTPS）%></div>
+          <a class="bx-url-small" href="<%=http_url%>" target="_blank"><%=http_url%></a>
+        </div>
+        <button type="button" class="bx-copy" onclick="boxadbCopy('<%=http_url%>', this)"><%:复制%></button>
       </div>
-      <button type="button" class="boxadb-copy" onclick="boxadbCopy('<%=http_url%>', this)"><%:复制%></button>
+      <div class="bx-ports">
+        <span class="bx-title" style="font-size:11px;color:var(--cb-text-3,#889)"><%:本地端口%></span>
+        <span class="bx-port-pill">HTTP <%=port%></span>
+        <span class="bx-port-pill">HTTPS <%=https_port%></span>
+        <span class="bx-port-pill"><%:配对%> <%=pair_port%> · 127.0.0.1</span>
+      </div>
+      <div class="bx-note"><%:两个地址最终都会打开 HTTPS 页面：HTTP 入口会自动跳转，所以它同样需要信任证书。首次访问时点「高级 → 继续访问」，之后长期有效。%></div>
     </div>
-
-    <div class="boxadb-ports">
-      <span class="boxadb-mini-label"><%:本地端口%></span>
-      <span class="boxadb-port-pill">HTTP <%=port%></span>
-      <span class="boxadb-port-pill">HTTPS <%=https_port%></span>
-      <span class="boxadb-port-pill"><%:配对%> <%=pair_port%> · 127.0.0.1</span>
-    </div>
-
-    <div class="boxadb-note"><%:首次访问 HTTPS 页面会提示证书不受信任，点击「高级 → 继续访问」即可。%></div>
   </fieldset>
 
   <fieldset class="cbi-section">
     <legend><%:服务操作%></legend>
-    <p>
-      <button class="cbi-button cbi-button-apply" onclick="boxadbAction('restart')"><%:重启服务%></button>
-      <button class="cbi-button cbi-button-reset" onclick="boxadbAction('stop')"><%:停止服务%></button>
-      <button class="cbi-button cbi-button-apply" onclick="boxadbAction('start')"><%:启动服务%></button>
-    </p>
-    <p id="boxadb-action-result" style="font-weight:bold"></p>
+    <div class="bx-card is-idle">
+      <div class="bx-head">
+        <span class="bx-badge"><%= ICON_TOOLS %></span>
+        <span class="bx-title"><%:服务操作%></span>
+      </div>
+      <div class="bx-actions">
+        <button class="cbi-button cbi-button-apply" onclick="boxadbAction('restart')"><%:重启服务%></button>
+        <button class="cbi-button cbi-button-reset" onclick="boxadbAction('stop')"><%:停止服务%></button>
+        <button class="cbi-button cbi-button-apply" onclick="boxadbAction('start')"><%:启动服务%></button>
+      </div>
+      <div id="bx-action-result"></div>
+    </div>
   </fieldset>
 
   <fieldset class="cbi-section">
     <legend><%:最近日志%></legend>
-    <pre style="background:#f5f5f5;padding:10px;max-height:240px;overflow:auto;font-size:12px"><%= sys.exec("logread 2>/dev/null | grep -i boxadb | tail -30") %></pre>
+    <div class="bx-card is-idle">
+      <div class="bx-head">
+        <span class="bx-badge"><%= ICON_LOG %></span>
+        <span class="bx-title"><%:最近日志%></span>
+      </div>
+      <pre class="bx-log"><%= sys.exec("logread 2>/dev/null | grep -i boxadb | tail -30") %></pre>
+    </div>
   </fieldset>
 </div>
 
@@ -171,7 +180,7 @@ function boxadbCopy(text, btn) {
 }
 
 function boxadbAction(act) {
-    var result = document.getElementById('boxadb-action-result');
+    var result = document.getElementById('bx-action-result');
     result.textContent = '<%:处理中...%>';
     luci.request('<%=luci.dispatcher.build_url("admin/services/boxadb/action")%>',
         { action: act },

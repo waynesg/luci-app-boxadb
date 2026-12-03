@@ -6,9 +6,33 @@ local _ = translate  -- 兼容 LuCI 传统翻译别名
 
 local m, s
 
+local uci = require "luci.model.uci".cursor()
+local lanip = uci:get("network", "lan", "ipaddr") or "路由器IP"
+local https_port = uci:get("boxadb", "config", "https_port") or "8766"
+local https_url = "https://" .. lanip .. ":" .. https_port .. "/"
+
+local function pill(text)
+    return "<span style=\"display:inline-block;padding:2px 9px;margin:0 5px 4px 0;border-radius:99px;" ..
+        "background:var(--cb-chip,rgba(127,127,127,.08));border:1px solid var(--cb-border,#e3e6f0);" ..
+        "font-size:12px;color:var(--cb-text-2,#555)\">" .. text .. "</span>"
+end
+
 m = Map("boxadb", _("盒子助手"),
-    _("网页版 ADB 工具箱：用一个网页连接局域网内的电视盒子/安卓 TV，安装 APK、终端、遥控器、截图、重启。<br />" ..
-      "本服务为自托管形态，网页与 ADB 桥同源。浏览器打开 <b>https://路由器IP:8766/</b> 使用。"))
+    "<div style=\"line-height:1.7\">" ..
+      "<div style=\"margin-bottom:8px\">" ..
+        "<b style=\"color:var(--cb-accent,#4f5bea)\">" .. _("网页版 ADB 工具箱") .. "</b>" ..
+        " —— " .. _("用一个网页连接局域网内的电视盒子 / 安卓 TV。") ..
+      "</div>" ..
+      "<div style=\"margin-bottom:9px\">" ..
+        pill(_("安装 APK")) .. pill(_("终端")) .. pill(_("遥控器")) .. pill(_("截图")) .. pill(_("重启")) ..
+      "</div>" ..
+      "<div style=\"font-size:12px;color:var(--cb-text-2,#555)\">" ..
+        _("自托管形态，网页与 ADB 桥同源。浏览器打开 ") ..
+        "<a href=\"" .. https_url .. "\" target=\"_blank\" style=\"color:var(--cb-accent,#4f5bea);font-weight:600;text-decoration:none\">" ..
+        https_url .. "</a>" ..
+        _(" 使用（首次需点「高级 → 继续访问」信任证书）。") ..
+      "</div>" ..
+    "</div>")
 
 -- 服务状态提示
 s = m:section(NamedSection, "config", "boxadb", _("服务设置"))
