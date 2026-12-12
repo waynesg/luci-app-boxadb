@@ -84,8 +84,8 @@ make package/luci-app-boxadb/compile V=s
 **opkg 版**（OpenWrt 22.03 / 23.05）：
 
 ```bash
-opkg install boxadb_0.1.8-1_x86_64.ipk
-opkg install luci-app-boxadb_0.1.8-1_all.ipk
+opkg install boxadb_0.1.11-1_x86_64.ipk
+opkg install luci-app-boxadb_0.1.11-1_all.ipk
 ```
 
 **apk 版**（ImmortalWrt 25.12+，无 opkg）：把 `boxadb-data.tar.gz`、`manage.sh`、`deploy.sh`、`diagnose.sh` 上传到路由器同一目录，然后：
