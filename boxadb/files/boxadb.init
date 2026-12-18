@@ -34,23 +34,44 @@ config boxadb 'config'
     option state_dir '/etc/boxadb'
     option base_path ''
     option tls_hosts ''
+    option boot_delay '20'
 EOF
     }
 
-    local enable host port https_port pair_port private_only state_dir base_path tls_hosts
+    local enable host port https_port pair_port private_only state_dir base_path tls_hosts boot_delay
     enable=$(cfg enable 1)
     [ "$enable" = "1" ] || return 0
 
-    # 有些固件开机时在 rc.local 里重启网络，lo 会短暂消失；此时启动 Node
-    # 配对 sidecar 绑定 127.0.0.1:<pair_port> 会报 EADDRNOTAVAIL 并崩溃，
-    # 且不会自愈，状态页就会显示「配对组件 Node sidecar 未运行」。
-    # 先等回环地址就绪（最多 30 秒），正常情况下第一次检查就通过。
+    # 有些固件开机时在 rc.local 里重启网络（如 /etc/init.d/network restart），
+    # 而 rc.local 在所有 init 脚本之后执行：boxadb(START=95) 启动时 lo 往往还在，
+    # 单纯「等 lo 出现」会立即通过，随后 rc.local 的 restart 又把 lo 干掉。
+    # 此时 Node 配对 sidecar 绑定 127.0.0.1:<pair_port> 报 EADDRNOTAVAIL 崩溃，
+    # 且不会自愈，状态页显示「OFFLINE · node sidecar」，健康度降到 67%。
+    #
+    # 策略：延迟自启 —— 先等 lo 就绪，再延迟 boot_delay 秒跨过 rc.local 的
+    # 网络重启窗口，最后复查 lo 仍在线才继续启动。boot_delay 可用 UCI 调整，
+    # 默认 20 秒；设为 0 可退回旧的「仅等待」行为。
     local wait_i=0
     while [ "$wait_i" -lt 30 ]; do
         ip -4 addr show dev lo 2>/dev/null | grep -q 'inet 127\.0\.0\.1' && break
         wait_i=$((wait_i + 1))
         sleep 1
     done
+
+    boot_delay=$(cfg boot_delay 20)
+    case "$boot_delay" in ''|*[!0-9]*) boot_delay=20 ;; esac
+    if [ "$boot_delay" -gt 0 ]; then
+        sleep "$boot_delay"
+        # 延迟期间 lo 可能又被重启移除，复查；仍在则继续，否则再等它回来
+        if ! ip -4 addr show dev lo 2>/dev/null | grep -q 'inet 127\.0\.0\.1'; then
+            wait_i=0
+            while [ "$wait_i" -lt 30 ]; do
+                ip -4 addr show dev lo 2>/dev/null | grep -q 'inet 127\.0\.0\.1' && break
+                wait_i=$((wait_i + 1))
+                sleep 1
+            done
+        fi
+    fi
 
     host=$(cfg host 0.0.0.0)
     port=$(cfg port 8765)
