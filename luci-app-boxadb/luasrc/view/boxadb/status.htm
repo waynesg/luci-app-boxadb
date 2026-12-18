@@ -8,6 +8,8 @@ local running = sys.call("pidof boxadb-bridge >/dev/null 2>&1") == 0
 local sidecar = sys.call("pgrep -f 'node.*boxadb/pair/daemon.js' >/dev/null 2>&1") == 0
 local autostart = sys.call("test -L /etc/rc.d/S95boxadb") == 0
 local healthy = running and sidecar and autostart
+local healthy_count = (running and 1 or 0) + (sidecar and 1 or 0) + (autostart and 1 or 0)
+local health_pct = math.floor(healthy_count / 3 * 100 + 0.5)
 local lanip = uci:get("network", "lan", "ipaddr") or "路由器IP"
 local port = uci:get("boxadb", "config", "port") or "8765"
 local https_port = uci:get("boxadb", "config", "https_port") or "8766"
@@ -15,67 +17,166 @@ local pair_port = uci:get("boxadb", "config", "pair_port") or "8770"
 local https_url = "https://" .. lanip .. ":" .. https_port .. "/"
 local http_url = "http://" .. lanip .. ":" .. port .. "/"
 
+local ICON_SERVICE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M6 18V9l6-5 6 5v9"/><path d="M10 18v-5h4v5"/><path d="M12 4V2M4.5 8 3 7M19.5 8 21 7"/></svg>'
 local ICON_DONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>'
 local ICON_ERROR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>'
-local ICON_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'
-local ICON_TOOLS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.7 7.7l-6.9 6.9a2.8 2.8 0 0 1-4-4l6.9-6.9a6 6 0 0 1 7.7-7.7z"/></svg>'
-local ICON_LOG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h16M4 10h16M4 15h11M4 20h7"/></svg>'
+local ICON_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'
+local ICON_TOOLS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.7 7.7l-6.9 6.9a2.8 2.8 0 0 1-4-4l6.9-6.9a6 6 0 0 1 7.7-7.7z"/></svg>'
+local ICON_LOG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 10h16M4 15h11M4 20h7"/></svg>'
+local ICON_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
 %>
 
 <style>
-/* 与 autoupdate 升级状态卡片一致的视觉语言：复用 Carbon 的 --cb-* 变量 */
-.bx-card {
-  --bx-accent: var(--cb-accent, #4f5bea);
-  --bx-accent-strong: var(--cb-accent-strong, #3d49d6);
-  --bx-accent-t: var(--cb-accent-t, rgba(79,91,234,.11));
-  position: relative; overflow: hidden; margin: 12px 0;
-  padding: 15px 17px;
-  background: linear-gradient(135deg, var(--bx-accent-t), transparent 62%), var(--cb-card, #fff);
-  border: 1px solid var(--cb-border, #e3e6f0);
-  border-radius: var(--cb-radius-md, 12px);
-  box-shadow: var(--cb-shadow, 0 2px 10px rgba(0,0,0,.06));
-  font-family: var(--cb-font, inherit);
+.bx-card{
+  --bx-bg:var(--bg-card,var(--card-bg,var(--surface)));
+  --bx-text:var(--text-primary);
+  --bx-muted:var(--text-muted,var(--text-secondary,var(--bx-text)));
+  --bx-border:var(--border-color,var(--border-subtle,var(--card-line)));
+  --bx-accent:var(--accent,var(--theme-primary));
+  --bx-accent-2:var(--accent-secondary,var(--theme-secondary,var(--bx-accent)));
+  --bx-soft:var(--primary-soft,color-mix(in srgb,var(--bx-accent) 12%,transparent));
+  --bx-track:color-mix(in srgb,var(--bx-muted) 12%,var(--bx-bg));
+  --bx-glow:color-mix(in srgb,var(--bx-accent) 20%,transparent);
+  --bx-glow-strong:color-mix(in srgb,var(--bx-accent) 34%,transparent);
+  --bx-node:30px;
+  position:relative;box-sizing:border-box;margin:12px 0;padding:14px 16px 13px;
+  background:var(--bx-bg);border:1px solid var(--bx-border);
+  border-radius:var(--radius,var(--radius-sm));
+  box-shadow:var(--kpi-card-shadow,0 1px 2px var(--bx-border));
+  font-family:var(--flux-font-global,var(--font-sans,inherit));
+  font-variant-numeric:tabular-nums;color:var(--bx-text);overflow:hidden;
 }
-.bx-card.is-done { --bx-accent: var(--cb-green, #2c9c69); --bx-accent-strong: var(--cb-green, #2c9c69); --bx-accent-t: var(--cb-green-t, rgba(44,156,105,.12)); }
-.bx-card.is-error { --bx-accent: var(--cb-red, #e64545); --bx-accent-strong: var(--cb-red, #e64545); --bx-accent-t: var(--cb-red-t, rgba(230,69,69,.12)); }
-.bx-card.is-idle { --bx-accent: var(--cb-gray, #8a94a6); --bx-accent-strong: var(--cb-gray, #8a94a6); --bx-accent-t: rgba(127,127,127,.1); }
-.bx-card .bx-head { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
-.bx-card .bx-badge { width: 30px; height: 30px; flex: 0 0 auto; border-radius: 9px; display: grid; place-items: center; background: var(--bx-accent-t); color: var(--bx-accent); }
-.bx-card .bx-badge svg { width: 17px; height: 17px; }
-.bx-card .bx-title { font-size: 14px; font-weight: 700; color: var(--cb-text, #222); letter-spacing: .02em; }
-.bx-card .bx-time { margin-left: auto; font: 11px/1 var(--cb-mono, monospace); color: var(--cb-text-3, #889); background: var(--cb-chip, rgba(127,127,127,.08)); border: 1px solid var(--cb-chip-edge, transparent); border-radius: 99px; padding: 5px 9px; white-space: nowrap; }
-.bx-card .bx-time.on { color: var(--bx-accent); background: var(--bx-accent-t); border-color: transparent; }
-.bx-card .bx-msg { min-height: 20px; padding: 1px 0 8px; font-size: 13px; line-height: 1.6; color: var(--cb-text-2, #555); overflow-wrap: anywhere; }
-
-/* 服务状态：三节点步骤条（对应 autoupdate 的 au-steps） */
-.bx-steps { display: flex; justify-content: space-between; gap: 6px; margin-top: 12px; }
-.bx-step { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
-.bx-step i { width: 13px; height: 13px; border-radius: 50%; background: var(--cb-seg-track, rgba(127,127,127,.16)); border: 2px solid var(--cb-border-strong, transparent); transition: all .35s; }
-.bx-step span { font-size: 11px; color: var(--cb-text-2, #555); white-space: nowrap; }
-.bx-step em { font-size: 10px; font-style: normal; color: var(--cb-text-3, #889); }
-.bx-step.done i { background: var(--cb-green, #2c9c69); border-color: var(--cb-green, #2c9c69); }
-.bx-step.done span { color: var(--cb-text, #222); font-weight: 600; }
-.bx-step.error i { background: var(--cb-red, #e64545); border-color: var(--cb-red, #e64545); }
-.bx-step.error span { color: var(--cb-red, #e64545); font-weight: 700; }
-
-/* 访问地址 */
-.bx-url {
-  display: block; margin: 4px 0 8px; text-decoration: none; word-break: break-all;
-  font-family: var(--cb-mono, monospace); font-size: 15px; font-weight: 600; color: var(--bx-accent);
+.bx-card *{box-sizing:border-box}
+html[data-mode="dark"] .bx-card{
+  --bx-track:color-mix(in srgb,var(--bx-muted) 22%,var(--bx-bg));
+  --bx-glow:color-mix(in srgb,var(--bx-accent) 32%,transparent);
+  --bx-glow-strong:color-mix(in srgb,var(--bx-accent) 50%,transparent);
 }
-.bx-url:hover { text-decoration: underline; }
-.bx-url-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--cb-border, #e3e6f0); }
-.bx-url-row .bx-url-small { display: block; margin-top: 4px; text-decoration: none; font-family: var(--cb-mono, monospace); font-size: 15px; color: var(--bx-accent); opacity: .75; }
-.bx-url-row .bx-url-small:hover { text-decoration: underline; }
-.bx-copy { border: 1px solid var(--cb-border-strong, #cbd5e1); background: var(--cb-card, #fff); color: var(--cb-text-2, #555); border-radius: 8px; padding: 5px 11px; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.bx-copy:hover { color: var(--bx-accent); border-color: var(--bx-accent); }
-.bx-ports { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.bx-port-pill { display: inline-block; background: var(--cb-chip, rgba(127,127,127,.08)); border: 1px solid var(--cb-chip-edge, transparent); border-radius: 99px; padding: 4px 10px; font: 11px/1 var(--cb-mono, monospace); color: var(--cb-text-2, #555); }
-.bx-note { margin-top: 10px; padding: 8px 11px; border-radius: 8px; background: var(--cb-accent-t, rgba(79,91,234,.11)); color: var(--cb-text-2, #555); font-size: 12px; line-height: 1.5; }
-.bx-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.bx-log { background: var(--cb-chip, rgba(127,127,127,.08)) !important; border: 1px solid var(--cb-border, #e3e6f0); border-radius: 8px; padding: 10px !important; max-height: 220px; overflow: auto; font-size: 11px; color: var(--cb-text-2, #555); }
-#bx-action-result { font-weight: 600; color: var(--bx-accent); }
-@media(max-width:520px){ .bx-step span { font-size: 10px; } .bx-url { font-size: 14px; } }
+.bx-card.is-done{--bx-accent:var(--ok,var(--theme-primary));--bx-accent-2:var(--ok,var(--theme-primary))}
+.bx-card.is-error{--bx-accent:var(--danger,var(--theme-primary));--bx-accent-2:var(--danger,var(--theme-primary))}
+.bx-card.is-idle{--bx-accent:var(--bx-muted);--bx-accent-2:var(--bx-muted)}
+.bx-en,.bx-pct,.bx-badge,.bx-url,.bx-url-small,.bx-port-pill,.bx-sub,.bx-stage,.bx-result{
+  font-family:var(--flux-font-global,var(--font-sans,inherit));font-variant-numeric:tabular-nums;
+}
+.bx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
+.bx-head-left{display:flex;align-items:center;gap:8px;min-width:0}
+.bx-head-icon{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:var(--radius-sm);background:var(--bx-soft);color:var(--bx-accent)}
+.bx-head-icon svg{width:16px;height:16px}
+.bx-title-cn{font-size:13.5px;font-weight:650;color:var(--bx-text);white-space:nowrap}
+.bx-title-en{font-size:10px;letter-spacing:.09em;color:var(--bx-muted);white-space:nowrap}
+.bx-head-right{display:flex;align-items:center;gap:7px;flex:none}
+.bx-badge{
+  --bx-state-fg:var(--bx-accent);
+  --bx-state-bg:var(--bx-soft);
+  display:inline-flex;align-items:center;justify-content:center;max-width:210px;
+  padding:4px 10px;border-radius:99px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:10.5px;font-weight:650;letter-spacing:.04em;
+  color:var(--bx-state-fg);background:var(--bx-state-bg);
+  border:1px solid color-mix(in srgb,var(--bx-state-fg) 28%,transparent);
+}
+.bx-card.is-done .bx-badge{--bx-state-fg:var(--ok,var(--bx-accent));--bx-state-bg:color-mix(in srgb,var(--ok,var(--bx-accent)) 12%,var(--bx-bg))}
+.bx-card.is-error .bx-badge{--bx-state-fg:var(--danger,var(--bx-accent));--bx-state-bg:color-mix(in srgb,var(--danger,var(--bx-accent)) 12%,var(--bx-bg))}
+.bx-card.is-idle .bx-badge{--bx-state-fg:var(--bx-muted);--bx-state-bg:color-mix(in srgb,var(--bx-muted) 10%,var(--bx-bg))}
+.bx-toggle{width:26px;height:26px;display:grid;place-items:center;padding:0;border-radius:var(--radius-sm);
+  background:transparent;border:1px solid var(--bx-border);color:var(--bx-muted);cursor:pointer;transition:transform .25s,color .25s,border-color .25s}
+.bx-toggle:hover{color:var(--bx-accent);border-color:var(--bx-accent)}
+.bx-toggle svg{width:14px;height:14px;transition:transform .25s}
+.bx-card.is-collapsed .bx-toggle svg{transform:rotate(-90deg)}
+.bx-card.is-collapsed .bx-body{display:none}
+.bx-body{padding-top:10px}
+.bx-info-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px;padding:6px 9px;
+  border-radius:var(--radius-sm);background:color-mix(in srgb,var(--bx-muted) 7%,var(--bx-bg));
+  border:1px solid var(--bx-border);font-size:10.5px;color:var(--bx-muted)}
+.bx-info-bar .bx-info-value{color:var(--bx-text);font-weight:650;letter-spacing:.01em;word-break:break-all}
+.bx-msg{min-height:18px;margin:0 0 10px;font-size:12px;line-height:1.55;color:var(--bx-muted);overflow-wrap:anywhere}
+.bx-progress{display:grid;grid-template-columns:42px minmax(0,1fr) 84px;align-items:center;gap:10px}
+.bx-pct{font-size:13px;font-weight:700;color:var(--bx-accent);text-align:left}
+.bx-bar{position:relative;height:8px;border-radius:99px;overflow:hidden;background:var(--bx-track);
+  box-shadow:inset 0 1px 2px color-mix(in srgb,var(--bx-muted) 14%,transparent)}
+.bx-fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--bx-accent),var(--bx-accent-2));
+  box-shadow:0 0 10px var(--bx-glow),0 0 3px var(--bx-glow-strong);transition:width .8s ease,background .3s}
+.bx-card.is-done .bx-fill,.bx-card.is-error .bx-fill{width:100%}
+.bx-stage{font-size:11px;color:var(--bx-muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bx-steps{position:relative;display:flex;justify-content:space-between;gap:4px;margin-top:15px;--bx-line-accent:var(--bx-accent)}
+.bx-card.is-done .bx-steps{--bx-line-accent:var(--ok,var(--bx-accent))}
+.bx-card.is-error .bx-steps{--bx-line-accent:var(--danger,var(--bx-accent))}
+.bx-steps::before,.bx-steps::after{content:"";position:absolute;top:calc(var(--bx-node)/2);left:calc(var(--bx-node)/2);
+  right:calc(var(--bx-node)/2);height:1px;pointer-events:none}
+.bx-steps::before{background:var(--bx-track)}
+.bx-steps::after{right:auto;width:var(--bx-line-progress,0%);
+  background:linear-gradient(90deg,var(--bx-line-accent),var(--bx-accent-2));box-shadow:0 0 6px var(--bx-glow)}
+.bx-step{position:relative;z-index:1;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.bx-node{width:var(--bx-node);height:var(--bx-node);display:grid;place-items:center;border-radius:50%;
+  border:2px dashed var(--bx-border);background:var(--bx-bg);color:var(--bx-muted);opacity:.72;
+  transition:color .3s,background .3s,border-color .3s,box-shadow .3s,opacity .3s}
+.bx-node svg{width:14px;height:14px}
+.bx-node.is-done,.bx-node.is-error,.bx-node.is-active{--bx-node-accent:var(--bx-accent);opacity:1}
+.bx-node.is-done{--bx-node-accent:var(--ok,var(--bx-accent))}
+.bx-node.is-error{--bx-node-accent:var(--danger,var(--bx-accent))}
+.bx-node.is-done,.bx-node.is-error,.bx-node.is-active{
+  border-style:solid;border-color:var(--bx-node-accent);
+  background:color-mix(in srgb,var(--bx-node-accent) 16%,var(--bx-bg));color:var(--bx-node-accent)
+}
+.bx-node.is-active{--bx-node-accent:var(--accent,var(--bx-accent));
+  box-shadow:0 0 0 3px var(--bx-glow),0 0 0 6px var(--bx-glow-strong);animation:bx-breathe 1.6s ease-in-out infinite}
+.bx-step.is-done .bx-step-label{color:var(--bx-text)}
+.bx-step.is-error .bx-step-label{color:var(--danger,var(--bx-accent));font-weight:700}
+.bx-step.is-active .bx-step-label{color:var(--bx-accent);font-weight:700}
+.bx-step-label{font-size:10.5px;font-weight:600;color:var(--bx-muted);white-space:nowrap;transition:color .3s}
+.bx-sub{font-size:9px;line-height:1.2;color:var(--bx-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;opacity:.85}
+@keyframes bx-breathe{0%,100%{box-shadow:0 0 0 3px var(--bx-glow),0 0 0 6px var(--bx-glow-strong)}50%{box-shadow:0 0 0 5px var(--bx-glow-strong),0 0 0 9px transparent}}
+.bx-url{display:block;margin:2px 0 8px;text-decoration:none;word-break:break-all;font-size:15px;font-weight:650;color:var(--bx-accent)}
+.bx-url:hover{text-decoration:underline}
+.bx-url-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--bx-border)}
+.bx-url-small{display:block;margin-top:4px;text-decoration:none;font-size:14px;color:var(--bx-accent);opacity:.8;word-break:break-all}
+.bx-url-small:hover{text-decoration:underline}
+.bx-url-label{font-size:11.5px;font-weight:600;color:var(--bx-text)}
+.bx-copy-btn,.bx-op-btn{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:7px 12px;border-radius:var(--radius-sm);cursor:pointer;
+  font-family:var(--flux-font-global,var(--font-sans,inherit));font-size:11px;font-weight:650;letter-spacing:.03em;
+  transition:background .25s,color .25s,border-color .25s,box-shadow .25s,transform .15s;
+}
+.bx-copy-btn{background:transparent;border:1px solid var(--bx-border);color:var(--bx-muted);white-space:nowrap}
+.bx-copy-btn:hover{color:var(--bx-accent);border-color:var(--bx-accent);background:var(--bx-soft)}
+.bx-ports{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.bx-ports-label{font-size:11px;color:var(--bx-muted)}
+.bx-port-pill{display:inline-block;border-radius:99px;padding:4px 10px;font-size:11px;line-height:1;
+  color:var(--bx-muted);background:color-mix(in srgb,var(--bx-muted) 7%,var(--bx-bg));border:1px solid var(--bx-border)}
+.bx-note{margin-top:11px;padding:8px 11px;border-radius:var(--radius-sm);
+  background:var(--bx-soft);border:1px solid color-mix(in srgb,var(--bx-accent) 22%,var(--bx-border));
+  color:var(--bx-muted);font-size:11.5px;line-height:1.55}
+.bx-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bx-op-btn{background:color-mix(in srgb,var(--bx-accent) 10%,var(--bx-bg));border:1px solid var(--bx-accent);color:var(--bx-accent);
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--bx-accent) 18%,transparent),0 0 12px color-mix(in srgb,var(--bx-accent) 22%,transparent)}
+.bx-op-btn:hover,.bx-op-btn:focus{background:var(--bx-accent);color:var(--accent-fg,var(--bx-bg));
+  box-shadow:0 0 0 1px var(--bx-accent),0 0 16px color-mix(in srgb,var(--bx-accent) 42%,transparent);transform:translateY(-1px)}
+.bx-op-btn.secondary{background:transparent;border-color:var(--bx-border);color:var(--bx-muted);box-shadow:none}
+.bx-op-btn.secondary:hover{border-color:var(--danger,var(--bx-accent));color:var(--danger,var(--bx-accent));background:color-mix(in srgb,var(--danger,var(--bx-accent)) 10%,var(--bx-bg))}
+.bx-result{display:inline-flex;align-items:center;min-height:24px;margin-top:11px;padding:4px 10px;border-radius:99px;
+  font-size:10.5px;font-weight:650;letter-spacing:.04em;
+  color:var(--bx-muted);background:color-mix(in srgb,var(--bx-muted) 10%,var(--bx-bg));border:1px solid var(--bx-border)}
+.bx-result.is-running{color:var(--bx-accent);background:var(--bx-soft);border-color:color-mix(in srgb,var(--bx-accent) 28%,transparent)}
+.bx-result.is-done{color:var(--ok,var(--bx-accent));background:color-mix(in srgb,var(--ok,var(--bx-accent)) 12%,var(--bx-bg));border-color:color-mix(in srgb,var(--ok,var(--bx-accent)) 28%,transparent)}
+.bx-result.is-error{color:var(--danger,var(--bx-accent));background:color-mix(in srgb,var(--danger,var(--bx-accent)) 12%,var(--bx-bg));border-color:color-mix(in srgb,var(--danger,var(--bx-accent)) 28%,transparent)}
+.bx-log{width:100%;max-height:220px;overflow:auto;margin:0;padding:10px 12px;border-radius:var(--radius-sm);
+  background:color-mix(in srgb,var(--bx-muted) 7%,var(--bx-bg));border:1px solid var(--bx-border);
+  color:var(--bx-muted);font-family:var(--flux-font-global,var(--font-sans,monospace));font-size:10.5px;line-height:1.55;
+  white-space:pre-wrap;word-break:break-all}
+@media(max-width:640px){
+  .bx-card{--bx-node:24px;padding:12px}
+  .bx-title-en{display:none}
+  .bx-badge{max-width:140px;font-size:9.5px;padding:3px 8px}
+  .bx-head-right{gap:5px}
+  .bx-progress{grid-template-columns:38px minmax(0,1fr);gap:8px}
+  .bx-stage{display:none}
+  .bx-sub{display:none}
+  .bx-step-label{font-size:9.5px}
+  .bx-url{font-size:13px}
+  .bx-url-row{align-items:flex-start;flex-direction:column;gap:8px}
+  .bx-actions{gap:6px}
+  .bx-op-btn,.bx-copy-btn{font-size:10px;padding:6px 10px}
+}
 </style>
 
 <div class="cbi-map">
@@ -85,15 +186,28 @@ local ICON_LOG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
     <legend><%:服务状态%></legend>
     <div id="bx-service" class="bx-card <%= healthy and "is-done" or "is-error" %>">
       <div class="bx-head">
-        <span class="bx-badge"><%= healthy and ICON_DONE or ICON_ERROR %></span>
-        <span class="bx-title"><%:服务状态%></span>
-        <span class="bx-time <%= healthy and "on" or "" %>"><%= healthy and "全部正常" or "存在异常" %></span>
+        <div class="bx-head-left">
+          <span class="bx-head-icon"><%= ICON_SERVICE %></span>
+          <span class="bx-title-cn"><%:服务状态%></span>
+          <span class="bx-title-en bx-en">SERVICE STATUS</span>
+        </div>
+        <div class="bx-head-right">
+          <span class="bx-badge bx-en"><%= healthy and "全部正常 · HEALTHY" or "存在异常 · DEGRADED" %></span>
+        </div>
       </div>
-      <div class="bx-msg"><%= healthy and "盒子助手主程序与无线配对组件均在运行，开机自启已启用。" or "有组件未就绪，无线调试配对可能不可用；可在下方重启服务后重试。" %></div>
-      <div class="bx-steps">
-        <div class="bx-step <%= running and "done" or "error" %>"><i></i><span><%:主程序%></span><em>boxadb-bridge · <%= running and "运行中" or "未运行" %></em></div>
-        <div class="bx-step <%= sidecar and "done" or "error" %>"><i></i><span><%:配对组件%></span><em>Node sidecar · <%= sidecar and "运行中" or "未运行" %></em></div>
-        <div class="bx-step <%= autostart and "done" or "error" %>"><i></i><span><%:开机自启%></span><em><%= autostart and "已启用" or "未启用" %></em></div>
+      <div class="bx-body">
+        <div class="bx-info-bar bx-en"><span>健康度 / HEALTH</span><span class="bx-info-value"><%=health_pct%>% · <%= healthy_count %>/3</span></div>
+        <div class="bx-msg"><%= healthy and "盒子助手主程序与无线配对组件均在运行，开机自启已启用。" or "有组件未就绪，无线调试配对可能不可用；可在下方重启服务后重试。" %></div>
+        <div class="bx-progress">
+          <span class="bx-pct"><%=health_pct%>%</span>
+          <div class="bx-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%=health_pct%>"><div class="bx-fill" style="width:<%=health_pct%>%"></div></div>
+          <span class="bx-stage"><%= healthy and "服务就绪" or "检查未通过" %></span>
+        </div>
+        <div class="bx-steps" style="--bx-line-progress:<%=healthy_count/3*100%>%">
+          <div class="bx-step <%= running and "is-done" or "is-error" %>"><span class="bx-node <%= running and "is-done" or "is-error" %>"><%= running and ICON_DONE or ICON_ERROR %></span><span class="bx-step-label"><%:主程序%></span><span class="bx-sub bx-en"><%= running and "ONLINE" or "OFFLINE" %> · boxadb-bridge</span></div>
+          <div class="bx-step <%= sidecar and "is-done" or "is-error" %>"><span class="bx-node <%= sidecar and "is-done" or "is-error" %>"><%= sidecar and ICON_DONE or ICON_ERROR %></span><span class="bx-step-label"><%:配对组件%></span><span class="bx-sub bx-en"><%= sidecar and "ONLINE" or "OFFLINE" %> · node sidecar</span></div>
+          <div class="bx-step <%= autostart and "is-done" or "is-error" %>"><span class="bx-node <%= autostart and "is-done" or "is-error" %>"><%= autostart and ICON_DONE or ICON_ERROR %></span><span class="bx-step-label"><%:开机自启%></span><span class="bx-sub bx-en"><%= autostart and "ENABLED" or "DISABLED" %> · rc.d</span></div>
+        </div>
       </div>
     </div>
   </fieldset>
@@ -102,54 +216,73 @@ local ICON_LOG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
     <legend><%:访问地址%></legend>
     <div id="bx-access" class="bx-card">
       <div class="bx-head">
-        <span class="bx-badge"><%= ICON_LINK %></span>
-        <span class="bx-title"><%:访问地址%></span>
-        <span class="bx-time on">HTTPS</span>
-      </div>
-      <div class="bx-msg"><%:管理页面 (HTTPS) · 点击地址在新窗口打开，首次访问需信任自签证书%></div>
-      <a class="bx-url" href="<%=https_url%>" target="_blank"><%=https_url%></a>
-      <div style="margin:0 0 4px"><button type="button" class="bx-copy" onclick="boxadbCopy('<%=https_url%>', this)"><%:复制 HTTPS 地址%></button></div>
-      <div class="bx-url-row">
-        <div>
-          <div class="bx-title" style="font-size:12px"><%:HTTP 入口（点开会自动跳转到 HTTPS）%></div>
-          <a class="bx-url-small" href="<%=http_url%>" target="_blank"><%=http_url%></a>
+        <div class="bx-head-left">
+          <span class="bx-head-icon"><%= ICON_LINK %></span>
+          <span class="bx-title-cn"><%:访问地址%></span>
+          <span class="bx-title-en bx-en">ACCESS URLS</span>
         </div>
-        <button type="button" class="bx-copy" onclick="boxadbCopy('<%=http_url%>', this)"><%:复制%></button>
+        <div class="bx-head-right"><span class="bx-badge bx-en">HTTPS · SECURE</span></div>
       </div>
-      <div class="bx-ports">
-        <span class="bx-title" style="font-size:11px;color:var(--cb-text-3,#889)"><%:本地端口%></span>
-        <span class="bx-port-pill">HTTP <%=port%></span>
-        <span class="bx-port-pill">HTTPS <%=https_port%></span>
-        <span class="bx-port-pill"><%:配对%> <%=pair_port%> · 127.0.0.1</span>
+      <div class="bx-body">
+        <div class="bx-info-bar bx-en"><span>当前入口 / ENDPOINT</span><span class="bx-info-value"><%=lanip%></span></div>
+        <div class="bx-msg"><%:管理页面 (HTTPS) · 点击地址在新窗口打开，首次访问需信任自签证书%></div>
+        <a class="bx-url" href="<%=https_url%>" target="_blank"><%=https_url%></a>
+        <div><button type="button" class="bx-copy-btn" onclick="boxadbCopy('<%=https_url%>', this)"><%:复制 HTTPS 地址%></button></div>
+        <div class="bx-url-row">
+          <div>
+            <div class="bx-url-label"><%:HTTP 入口（点开会自动跳转到 HTTPS）%></div>
+            <a class="bx-url-small" href="<%=http_url%>" target="_blank"><%=http_url%></a>
+          </div>
+          <button type="button" class="bx-copy-btn" onclick="boxadbCopy('<%=http_url%>', this)"><%:复制%></button>
+        </div>
+        <div class="bx-ports">
+          <span class="bx-ports-label"><%:本地端口%></span>
+          <span class="bx-port-pill">HTTP <%=port%></span>
+          <span class="bx-port-pill">HTTPS <%=https_port%></span>
+          <span class="bx-port-pill"><%:配对%> <%=pair_port%> · 127.0.0.1</span>
+        </div>
+        <div class="bx-note"><%:两个地址最终都会打开 HTTPS 页面：HTTP 入口会自动跳转，所以它同样需要信任证书。首次访问时点「高级 → 继续访问」，之后长期有效。%></div>
       </div>
-      <div class="bx-note"><%:两个地址最终都会打开 HTTPS 页面：HTTP 入口会自动跳转，所以它同样需要信任证书。首次访问时点「高级 → 继续访问」，之后长期有效。%></div>
     </div>
   </fieldset>
 
   <fieldset class="cbi-section">
     <legend><%:服务操作%></legend>
-    <div class="bx-card is-idle">
+    <div id="bx-actions-card" class="bx-card">
       <div class="bx-head">
-        <span class="bx-badge"><%= ICON_TOOLS %></span>
-        <span class="bx-title"><%:服务操作%></span>
+        <div class="bx-head-left">
+          <span class="bx-head-icon"><%= ICON_TOOLS %></span>
+          <span class="bx-title-cn"><%:服务操作%></span>
+          <span class="bx-title-en bx-en">SERVICE ACTIONS</span>
+        </div>
+        <div class="bx-head-right"><span class="bx-badge bx-en">READY · CONTROL</span></div>
       </div>
-      <div class="bx-actions">
-        <button class="cbi-button cbi-button-apply" onclick="boxadbAction('restart')"><%:重启服务%></button>
-        <button class="cbi-button cbi-button-reset" onclick="boxadbAction('stop')"><%:停止服务%></button>
-        <button class="cbi-button cbi-button-apply" onclick="boxadbAction('start')"><%:启动服务%></button>
+      <div class="bx-body">
+        <div class="bx-actions">
+          <button type="button" class="bx-op-btn" onclick="boxadbAction('restart')"><%:重启服务%></button>
+          <button type="button" class="bx-op-btn secondary" onclick="boxadbAction('stop')"><%:停止服务%></button>
+          <button type="button" class="bx-op-btn" onclick="boxadbAction('start')"><%:启动服务%></button>
+        </div>
+        <div id="bx-action-result" class="bx-result bx-en"><%:待命 · STANDBY%></div>
       </div>
-      <div id="bx-action-result"></div>
     </div>
   </fieldset>
 
   <fieldset class="cbi-section">
     <legend><%:最近日志%></legend>
-    <div class="bx-card is-idle">
+    <div id="bx-logs" class="bx-card">
       <div class="bx-head">
-        <span class="bx-badge"><%= ICON_LOG %></span>
-        <span class="bx-title"><%:最近日志%></span>
+        <div class="bx-head-left">
+          <span class="bx-head-icon"><%= ICON_LOG %></span>
+          <span class="bx-title-cn"><%:最近日志%></span>
+          <span class="bx-title-en bx-en">RECENT LOGS</span>
+        </div>
+        <div class="bx-head-right">
+          <span class="bx-badge bx-en">TAIL · 30</span>
+          <button type="button" class="bx-toggle" id="bx-log-toggle" aria-expanded="true" aria-label="折叠 / 展开日志"><%= ICON_CHEVRON %></button>
+        </div>
       </div>
-      <pre class="bx-log"><%= sys.exec("logread 2>/dev/null | grep -i boxadb | tail -30") %></pre>
+      <div class="bx-body"><pre class="bx-log"><%= sys.exec("logread 2>/dev/null | grep -i boxadb | tail -30") %></pre></div>
     </div>
   </fieldset>
 </div>
@@ -181,19 +314,30 @@ function boxadbCopy(text, btn) {
 
 function boxadbAction(act) {
     var result = document.getElementById('bx-action-result');
+    result.className = 'bx-result bx-en is-running';
     result.textContent = '<%:处理中...%>';
     luci.request('<%=luci.dispatcher.build_url("admin/services/boxadb/action")%>',
         { action: act },
         function(r) {
-            result.textContent = (r && r.result === 'ok')
-                ? '<%:操作成功，正在刷新...%>'
-                : '<%:操作失败%>';
-            if (r && r.result === 'ok') setTimeout(function(){ location.reload(); }, 1200);
+            var ok = !!(r && r.result === 'ok');
+            result.className = 'bx-result bx-en ' + (ok ? 'is-done' : 'is-error');
+            result.textContent = ok ? '<%:操作成功，正在刷新...%>' : '<%:操作失败%>';
+            if (ok) setTimeout(function(){ location.reload(); }, 1200);
         },
         null,
         { method: 'post' }
     );
 }
+
+(function(){
+    var card = document.getElementById('bx-logs');
+    var toggle = document.getElementById('bx-log-toggle');
+    if (!card || !toggle) return;
+    toggle.addEventListener('click', function(){
+        var collapsed = card.classList.toggle('is-collapsed');
+        toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    });
+})();
 </script>
 
 <%+footer%>
