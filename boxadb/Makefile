@@ -37,6 +37,7 @@ define Package/boxadb/install
 	$(INSTALL_BIN) ./files/boxadb-bridge $(1)/usr/bin/boxadb-bridge
 	$(INSTALL_DIR) $(1)/usr/share/boxadb/pair
 	$(INSTALL_DATA) ./files/pair/*.js $(1)/usr/share/boxadb/pair/
+	$(INSTALL_BIN) ./files/boxadb-watchdog.sh $(1)/usr/share/boxadb/pair/boxadb-watchdog.sh
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/boxadb.config $(1)/etc/config/boxadb
 	$(INSTALL_DIR) $(1)/etc/init.d

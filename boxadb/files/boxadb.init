@@ -11,6 +11,7 @@ CONF=/etc/config/boxadb
 STATE_DIR=/etc/boxadb
 LOG_FILE=$STATE_DIR/boxadb.log
 PAIR_DIR=/usr/share/boxadb/pair
+WATCHDOG=$PAIR_DIR/boxadb-watchdog.sh
 
 # 读取 UCI 配置，未设置时用默认值
 cfg() {
@@ -111,6 +112,15 @@ EOF
 
     procd_set_param stdout 1
     procd_set_param stderr 1
+    procd_set_param respawn ${respawn_threshold:-3600} ${respawn_timeout:-5} ${respawn_retry:-5}
+    procd_close_instance
+
+    # watchdog：持续检测配对 sidecar，离线则结束 bridge 主进程，
+    # 由 procd respawn 重新拉起 bridge（连带重建 sidecar），实现自愈。
+    # 解决开机 rc.local 网络重启窗口导致 sidecar 绑定 127.0.0.1 失败后
+    # 永久不重试的问题（健康度 67% · OFFLINE node sidecar）。
+    procd_open_instance watchdog
+    procd_set_param command /bin/sh "$WATCHDOG"
     procd_set_param respawn ${respawn_threshold:-3600} ${respawn_timeout:-5} ${respawn_retry:-5}
     procd_close_instance
 }
